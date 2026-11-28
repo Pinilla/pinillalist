@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues live in GitHub Issues for Pinilla/pinillalist, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues don't live on GitHub. They're in the owner's private notes on their server. See `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 
