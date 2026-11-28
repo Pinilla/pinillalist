@@ -1,5 +1,5 @@
 import { buildCartPlan, type CartPlan, type OrderLine } from "./carts.ts";
-import { mergeIngredients, type SubRecipeMode } from "./merge.ts";
+import { mergeIngredients } from "./merge.ts";
 import { buildStockCheck, type CheckItem } from "./stock.ts";
 import type { Grocery, ListItem, Recipe, Store } from "./types.ts";
 
@@ -9,7 +9,11 @@ const STOCK_CHECK_STEP = 1;
 
 export interface RecipeChoice {
   optional: number[];
-  subRecipes: Record<string, SubRecipeMode>;
+}
+
+export interface NestedAnswer {
+  recipeId: number;
+  make: boolean;
 }
 
 export interface OrderState {
@@ -28,7 +32,7 @@ export interface OrderState {
 
 export type OrderAction =
   | { type: "toggleRecipe"; recipeId: number }
-  | { type: "pickRecipe"; recipeId: number; choice: RecipeChoice }
+  | { type: "pickRecipe"; recipeId: number; choice: RecipeChoice; nested: NestedAnswer[] }
   | { type: "unpickRecipe"; recipeId: number }
   | { type: "filterCollections"; collectionIds: number[] }
   | { type: "goToStep"; step: number }
@@ -45,7 +49,6 @@ export type OrderAction =
 
 export interface OrderInputs {
   recipes: Recipe[];
-  subRecipes: Map<number, Recipe>;
   essentials: ListItem[];
   groceries: Map<number, Grocery>;
 }
@@ -84,7 +87,7 @@ export function updateOrder(
         ? unpickRecipe(state, action.recipeId)
         : pickRecipe(state, action.recipeId);
     case "pickRecipe":
-      return pickRecipe(state, action.recipeId, action.choice);
+      return answerNested(pickRecipe(state, action.recipeId, action.choice), action.nested);
     case "unpickRecipe":
       return unpickRecipe(state, action.recipeId);
     case "filterCollections":
@@ -115,12 +118,7 @@ export function updateOrder(
 }
 
 export function planOrder(state: OrderState, inputs: OrderInputs): OrderPlan {
-  const merged = mergeIngredients(
-    inputs.recipes,
-    inputs.groceries,
-    state.choices,
-    inputs.subRecipes,
-  );
+  const merged = mergeIngredients(inputs.recipes, inputs.groceries, state.choices);
   const check = buildStockCheck(merged, inputs.essentials, inputs.groceries);
   const lines = orderLines(state, check, inputs.groceries);
   return { check, stockCheck: stockCheckView(state, check), lines, carts: buildCartPlan(lines) };
@@ -144,8 +142,11 @@ function newOrder(): OrderState {
 
 type OldStockAnswer = number | { choice: "have" } | { choice: "all" | "some"; quantity: number };
 
-type SavedOrder = Omit<Partial<OrderState>, "version" | "stock"> & {
+type SavedChoice = { optional?: number[] };
+
+type SavedOrder = Omit<Partial<OrderState>, "version" | "stock" | "choices"> & {
   version?: number;
+  choices?: Record<string, SavedChoice>;
   stock?: Record<string, OldStockAnswer>;
   essentials?: Record<string, number>;
   collectionFilter?: number | null;
@@ -157,6 +158,7 @@ function migrate(saved: SavedOrder): OrderState {
   const { collectionFilter, essentials, ...rest } = saved;
   const withFilters = {
     ...rest,
+    choices: choicesFromSaved(rest.choices ?? {}),
     collectionFilters: rest.collectionFilters ?? filtersFromSingle(collectionFilter),
   };
   if (saved.version === 3) {
@@ -178,6 +180,12 @@ function migrate(saved: SavedOrder): OrderState {
     step: VERSION_2_STEPS[rest.step ?? 0] ?? 0,
     stockReviewed: false,
   };
+}
+
+function choicesFromSaved(saved: Record<string, SavedChoice>): Record<string, RecipeChoice> {
+  return Object.fromEntries(
+    Object.entries(saved).map(([id, choice]) => [id, { optional: choice.optional ?? [] }]),
+  );
 }
 
 function filtersFromSingle(collectionFilter: number | null | undefined): number[] {
@@ -221,6 +229,21 @@ function pickRecipe(state: OrderState, recipeId: number, choice?: RecipeChoice):
     choices,
     stockReviewed: false,
   };
+}
+
+function answerNested(state: OrderState, answers: NestedAnswer[]): OrderState {
+  return answers.reduce(
+    (next, answer) =>
+      answer.make ? pickNested(next, answer.recipeId) : unpickRecipe(next, answer.recipeId),
+    state,
+  );
+}
+
+function pickNested(state: OrderState, recipeId: number): OrderState {
+  if (state.recipeIds.includes(recipeId)) {
+    return state;
+  }
+  return { ...state, recipeIds: [...state.recipeIds, recipeId], stockReviewed: false };
 }
 
 function unpickRecipe(state: OrderState, recipeId: number): OrderState {

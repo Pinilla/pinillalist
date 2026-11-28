@@ -67,7 +67,7 @@ function inputs(
   recipes: Recipe[] = [chili],
   essentials: ListItem[] = [essential(tp)],
 ): OrderInputs {
-  return { recipes, subRecipes: new Map(), essentials, groceries };
+  return { recipes, essentials, groceries };
 }
 
 function apply(state: OrderState, actions: OrderAction[], from = inputs()): OrderState {
@@ -243,18 +243,62 @@ describe("changing the order", () => {
   });
 
   it("keeps the choices made when picking a recipe, and drops them when it's unpicked", () => {
-    const choice = { optional: [41], subRecipes: { "50": "buy" as const } };
-    let state = apply(fresh(), [{ type: "pickRecipe", recipeId: 5, choice }]);
+    const choice = { optional: [41] };
+    let state = apply(fresh(), [{ type: "pickRecipe", recipeId: 5, choice, nested: [] }]);
     expect(state.recipeIds).toEqual([5]);
     expect(state.choices).toEqual({ "5": choice });
     state = apply(state, [
-      { type: "pickRecipe", recipeId: 5, choice: { optional: [], subRecipes: {} } },
+      { type: "pickRecipe", recipeId: 5, choice: { optional: [] }, nested: [] },
     ]);
     expect(state.recipeIds).toEqual([5]);
     expect(state.choices["5"]!.optional).toEqual([]);
     state = apply(state, [{ type: "unpickRecipe", recipeId: 5 }]);
     expect(state.recipeIds).toEqual([]);
     expect(state.choices).toEqual({});
+  });
+
+  it("picks a recipe it's made from when the answer is to make it", () => {
+    const state = apply(fresh(), [
+      {
+        type: "pickRecipe",
+        recipeId: 5,
+        choice: { optional: [] },
+        nested: [{ recipeId: 9, make: true }],
+      },
+    ]);
+    expect(state.recipeIds).toEqual([5, 9]);
+  });
+
+  it("keeps the choices of a recipe it's made from that was already picked", () => {
+    const state = apply(fresh(), [
+      { type: "pickRecipe", recipeId: 9, choice: { optional: [91] }, nested: [] },
+      {
+        type: "pickRecipe",
+        recipeId: 5,
+        choice: { optional: [] },
+        nested: [{ recipeId: 9, make: true }],
+      },
+    ]);
+    expect(state.recipeIds).toEqual([9, 5]);
+    expect(state.choices["9"]).toEqual({ optional: [91] });
+  });
+
+  it("unpicks a recipe it's made from when the answer is not to make it", () => {
+    const state = apply(fresh(), [
+      {
+        type: "pickRecipe",
+        recipeId: 5,
+        choice: { optional: [] },
+        nested: [{ recipeId: 9, make: true }],
+      },
+      {
+        type: "pickRecipe",
+        recipeId: 5,
+        choice: { optional: [] },
+        nested: [{ recipeId: 9, make: false }],
+      },
+    ]);
+    expect(state.recipeIds).toEqual([5]);
   });
 
   it("sets and clears an Anything else quantity", () => {
@@ -286,6 +330,15 @@ describe("changing the order", () => {
 });
 
 describe("loading a saved order", () => {
+  it("drops the make, buy or have answers an older order saved", () => {
+    const saved = {
+      version: 3,
+      recipeIds: [5],
+      choices: { "5": { optional: [41], subRecipes: { "50": "buy" } } },
+    };
+    expect(loadOrder(JSON.stringify(saved)).choices).toEqual({ "5": { optional: [41] } });
+  });
+
   it("starts fresh from missing or broken saved state", () => {
     expect(loadOrder("{not json")).toEqual(fresh());
     expect(loadOrder(JSON.stringify({ version: 0, step: 3 }))).toEqual(fresh());

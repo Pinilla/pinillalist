@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeIngredients, subRecipeIds } from "./merge.ts";
+import { mergeIngredients } from "./merge.ts";
 import type { Grocery, IngredientRow, Recipe } from "./types.ts";
 
 const onion: Grocery = { id: 1, name: "Onion", unit: "", location: null, product: null };
@@ -89,12 +89,12 @@ describe("mergeIngredients", () => {
     const pozole = recipe(1, "Pozole", [ing(onion, "1"), radishRow, limeRow]);
     expect(mergeIngredients([pozole], all).map((i) => i.groceryName)).toEqual(["Onion"]);
     const picked = mergeIngredients([pozole], all, {
-      1: { optional: [limeRow.id], subRecipes: {} },
+      1: { optional: [limeRow.id] },
     });
     expect(picked.map((i) => i.groceryName)).toEqual(["Onion", "Limes"]);
   });
 
-  describe("an ingredient made from another recipe", () => {
+  it("leaves out a line made from another recipe, which is picked on its own instead", () => {
     const sauce: Grocery = {
       id: 9,
       name: "Hot honey sauce",
@@ -102,61 +102,10 @@ describe("mergeIngredients", () => {
       location: null,
       product: null,
     };
-    const honey: Grocery = { id: 10, name: "Honey", unit: "", location: null, product: null };
-    const all = new Map([...groceries, [9, sauce], [10, honey]]);
-    const inner = recipe(20, "Hot Honey", [
-      ing(honey, "1 cup"),
-      ing(onion, "1", "", { optional: true }),
-    ]);
+    const all = new Map([...groceries, [9, sauce]]);
     const sauceRow = ing(sauce, "", "", { subRecipe: { id: 20, name: "Hot Honey" } });
     const bowl = recipe(2, "Burrito Bowls", [ing(beef, "1 lb"), sauceRow]);
-    const subs = new Map([[20, inner]]);
-    const lines = (items: ReturnType<typeof mergeIngredients>) =>
-      items.map((i) => `${i.groceryName}: ${i.uses.map((u) => u.recipeName).join(", ")}`);
-
-    it("is made by default, bringing in the inner recipe's ingredients but not its optional ones", () => {
-      expect(lines(mergeIngredients([bowl], all, {}, subs))).toEqual([
-        "Ground beef: Burrito Bowls",
-        "Honey: Hot Honey (in Burrito Bowls)",
-      ]);
-    });
-
-    it("can be bought instead, which brings in its grocery", () => {
-      const choices = { 2: { optional: [], subRecipes: { [sauceRow.id]: "buy" as const } } };
-      expect(lines(mergeIngredients([bowl], all, choices, subs))).toEqual([
-        "Ground beef: Burrito Bowls",
-        "Hot honey sauce: Burrito Bowls",
-      ]);
-    });
-
-    it("can be left out when it's already made", () => {
-      const choices = { 2: { optional: [], subRecipes: { [sauceRow.id]: "have" as const } } };
-      expect(lines(mergeIngredients([bowl], all, choices, subs))).toEqual([
-        "Ground beef: Burrito Bowls",
-      ]);
-    });
-
-    it("falls back to its grocery when the inner recipe isn't loaded or was deleted", () => {
-      expect(lines(mergeIngredients([bowl], all, {}, new Map()))).toEqual([
-        "Ground beef: Burrito Bowls",
-        "Hot honey sauce: Burrito Bowls",
-      ]);
-    });
-
-    it("is skipped by default when it's also optional, and can still be made", () => {
-      const optionalRow = { ...sauceRow, optional: true } as IngredientRow;
-      const steak = recipe(3, "Steak", [ing(beef, "1 lb"), optionalRow]);
-      expect(lines(mergeIngredients([steak], all, {}, subs))).toEqual(["Ground beef: Steak"]);
-      const made = { 3: { optional: [], subRecipes: { [sauceRow.id]: "make" as const } } };
-      expect(lines(mergeIngredients([steak], all, made, subs))).toEqual([
-        "Ground beef: Steak",
-        "Honey: Hot Honey (in Steak)",
-      ]);
-    });
-
-    it("lists the inner recipes to fetch", () => {
-      expect(subRecipeIds([bowl, inner])).toEqual([20]);
-    });
+    expect(mergeIngredients([bowl], all).map((i) => i.groceryName)).toEqual(["Ground beef"]);
   });
 
   it("returns nothing for no recipes", () => {
