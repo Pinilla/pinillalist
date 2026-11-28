@@ -149,19 +149,20 @@ test("picking a recipe asks about its optional ingredients and the recipes it's 
   await login(page);
   await page.getByRole("button", { name: "Pozole", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Pozole" });
-  await expect(
-    sheet.getByRole("group", { name: /Salsa verde/ }).getByRole("button", { name: "Make it" }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await expect(sheet.getByRole("checkbox")).toHaveCount(2);
+  await expect(sheet.getByRole("checkbox")).toHaveCount(3);
+  await expect(sheet.getByLabel("Salsa verde")).not.toBeChecked();
+  await sheet.getByLabel("Salsa verde").check();
   await sheet.getByLabel("Radishes, sliced").check();
   await sheet.getByRole("button", { name: "Add to this week" }).click();
-  await expect(page.getByText("1 chosen.")).toBeVisible();
+  await expect(page.getByText("2 chosen.")).toBeVisible();
   await next(page);
 
-  const names = async () => {
+  const cards = async () => {
     const seen: string[] = [];
     while (await page.locator(".card").count()) {
-      seen.push((await page.locator(".card .item-name").textContent())!);
+      const name = await page.locator(".card .item-name").textContent();
+      const uses = await page.locator(".card .uses li").allTextContents();
+      seen.push(`${name}: ${uses.join("; ")}`);
       await page.getByRole("button", { name: "Have it" }).click();
     }
     return seen;
@@ -169,25 +170,25 @@ test("picking a recipe asks about its optional ingredients and the recipes it's 
   await expect(page.locator(".card .item-name")).toHaveText("Toilet paper");
   await page.getByRole("button", { name: "Have it" }).click();
   await page.getByRole("button", { name: "Have it" }).click();
-  await expect(page.locator(".card .item-name")).toHaveText("Hominy");
-  await page.getByRole("button", { name: "Have it" }).click();
-  await expect(page.locator(".card .item-name")).toHaveText("Tomatillos");
-  await expect(page.locator(".card .uses li")).toHaveText(["1 lb, for Salsa verde (in Pozole)"]);
-  expect(await names()).toEqual(["Tomatillos", "Lime", "Radishes"]);
+  expect(await cards()).toEqual([
+    "Hominy: 2 cans, for Pozole",
+    "Radishes: Some sliced, for Pozole",
+    "Tomatillos: 1 lb, for Salsa verde",
+    "Lime: 1 juiced, for Salsa verde",
+  ]);
 
   await page.getByRole("tab", { name: "Pick recipes" }).click();
   await page.getByRole("button", { name: "Pozole", exact: true }).click();
   await expect(sheet.getByLabel("Radishes, sliced")).toBeChecked();
-  await sheet.getByRole("button", { name: "Buy it" }).click();
-  await expect(sheet).toContainText("Adds Green salsa to the stock check.");
+  await expect(sheet.getByLabel("Salsa verde")).toBeChecked();
+  await sheet.getByLabel("Salsa verde").uncheck();
   await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("1 chosen.")).toBeVisible();
   await next(page);
-  await expect(page.locator(".card .item-name")).toHaveText("Green salsa");
-  await expect(page.locator(".card .uses li")).toHaveText(["1 cup, for Pozole"]);
-  await page.getByRole("button", { name: "Have it" }).click();
   await page.getByRole("button", { name: "See all items" }).click();
-  await expect(page.getByRole("button", { name: /Green salsa/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Hominy/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Tomatillos/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Green salsa/ })).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Pick recipes" }).click();
   await page.getByRole("button", { name: "Pozole", exact: true }).click();

@@ -4,12 +4,12 @@ import { formatNumber } from "../../shared/amounts.ts";
 import type { OrderLine, StoreCart } from "../../shared/carts.ts";
 import { filterRecipes } from "../../shared/filters.ts";
 import { locationLabel } from "../../shared/locations.ts";
-import { defaultMode, subRecipeIds, type SubRecipeMode } from "../../shared/merge.ts";
 import {
   STEPS,
   loadOrder,
   planOrder,
   updateOrder,
+  type NestedAnswer,
   type OrderAction,
   type OrderPlan,
   type OrderState,
@@ -51,7 +51,6 @@ export function OrderPage() {
     () =>
       planOrder(state, {
         recipes: picked.recipes,
-        subRecipes: picked.subRecipes,
         essentials,
         groceries: groceryById,
       }),
@@ -121,23 +120,21 @@ function usePickedRecipes(recipeIds: number[]) {
   const idsKey = recipeIds.join(",");
   const [loadedFor, setLoadedFor] = useState("");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [subRecipes, setSubRecipes] = useState<Map<number, Recipe>>(new Map());
 
   useEffect(() => {
     if (!idsKey) {
       setRecipes([]);
-      setSubRecipes(new Map());
       setLoadedFor("");
       return;
     }
     let live = true;
-    fetchWithSubRecipes(idsKey)
-      .then(({ picked, subs }) => {
+    api
+      .get<Recipe[]>(`/api/recipes?ids=${idsKey}`)
+      .then((picked) => {
         if (!live) {
           return;
         }
         setRecipes(picked);
-        setSubRecipes(new Map(subs.map((r) => [r.id, r])));
         setLoadedFor(idsKey);
       })
       .catch((err: Error) => toast(err.message));
@@ -147,16 +144,9 @@ function usePickedRecipes(recipeIds: number[]) {
   }, [idsKey]);
 
   return useMemo(
-    () => ({ recipes, subRecipes, loading: idsKey !== "" && loadedFor !== idsKey }),
-    [recipes, subRecipes, idsKey, loadedFor],
+    () => ({ recipes, loading: idsKey !== "" && loadedFor !== idsKey }),
+    [recipes, idsKey, loadedFor],
   );
-}
-
-async function fetchWithSubRecipes(idsKey: string) {
-  const picked = await api.get<Recipe[]>(`/api/recipes?ids=${idsKey}`);
-  const subIds = subRecipeIds(picked);
-  const subs = subIds.length ? await api.get<Recipe[]>(`/api/recipes?ids=${subIds.join(",")}`) : [];
-  return { picked, subs };
 }
 
 function useCardsChanged(check: CheckItem[], dispatch: Dispatch) {
@@ -264,8 +254,9 @@ function PickRecipes({ state, dispatch }: StepProps) {
         <ExtrasSheet
           summary={sheetFor}
           choice={state.choices[sheetFor.id]}
-          onSave={(choice) => {
-            dispatch({ type: "pickRecipe", recipeId: sheetFor.id, choice });
+          pickedIds={state.recipeIds}
+          onSave={(choice, nested) => {
+            dispatch({ type: "pickRecipe", recipeId: sheetFor.id, choice, nested });
             setSheetFor(null);
           }}
           onUnpick={
@@ -386,40 +377,38 @@ type IngredientLine = Extract<IngredientRow, { kind: "ingredient" }>;
 function ExtrasSheet({
   summary,
   choice,
+  pickedIds,
   onSave,
   onUnpick,
   onClose,
 }: {
   summary: RecipeSummary;
   choice: RecipeChoice | undefined;
-  onSave: (choice: RecipeChoice) => void;
+  pickedIds: number[];
+  onSave: (choice: RecipeChoice, nested: NestedAnswer[]) => void;
   onUnpick?: () => void;
   onClose: () => void;
 }) {
   const recipe = useRecipeOrToast(summary.id);
   const [optional, setOptional] = useState<number[]>(choice?.optional ?? []);
-  const [modes, setModes] = useState<Record<string, SubRecipeMode>>(choice?.subRecipes ?? {});
+  const [making, setMaking] = useState<number[]>(pickedIds);
   useEscapeKey(onClose);
 
   const lines = ingredientLines(recipe);
-  const nested = lines.filter((r) => r.subRecipe);
+  const nested = nestedRecipes(lines);
   const extras = lines.filter((r) => r.optional && !r.subRecipe);
   const save = () =>
-    onSave({
-      optional: optional.filter((id) => extras.some((r) => r.id === id)),
-      subRecipes: modes,
-    });
+    onSave(
+      { optional: optional.filter((id) => extras.some((r) => r.id === id)) },
+      nested.map((r) => ({ recipeId: r.id, make: making.includes(r.id) })),
+    );
 
   return (
     <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet stack" role="dialog" aria-modal="true" aria-label={summary.name}>
         <h2>{summary.name}</h2>
         {!recipe && <p className="muted">Loading…</p>}
-        <SubRecipeChoices
-          lines={nested}
-          modes={modes}
-          onChange={(id, mode) => setModes((ms) => ({ ...ms, [id]: mode }))}
-        />
+        <NestedChoices recipes={nested} chosen={making} onChange={setMaking} />
         <OptionalChoices lines={extras} chosen={optional} onChange={setOptional} />
         <div className="row nowrap">
           {onUnpick ? (
@@ -467,84 +456,39 @@ function ingredientText(r: IngredientLine): string {
   return r.preparation ? `${amountAndName}, ${r.preparation}` : amountAndName;
 }
 
-const MODES: { mode: SubRecipeMode; label: string }[] = [
-  { mode: "make", label: "Make it" },
-  { mode: "buy", label: "Buy it" },
-  { mode: "have", label: "Have it" },
-];
+function nestedRecipes(lines: IngredientLine[]): { id: number; name: string }[] {
+  const byId = new Map(lines.flatMap((r) => (r.subRecipe ? [[r.subRecipe.id, r.subRecipe]] : [])));
+  return [...byId.values()];
+}
 
-function SubRecipeChoices({
-  lines,
-  modes,
+function NestedChoices({
+  recipes,
+  chosen,
   onChange,
 }: {
-  lines: IngredientLine[];
-  modes: Record<string, SubRecipeMode>;
-  onChange: (ingredientId: number, mode: SubRecipeMode) => void;
+  recipes: { id: number; name: string }[];
+  chosen: number[];
+  onChange: (chosen: number[]) => void;
 }) {
-  if (lines.length === 0) {
+  if (recipes.length === 0) {
     return null;
   }
   return (
     <section className="stack tight">
-      <span className="label">Made from other recipes</span>
-      {lines.map((r) => (
-        <SubRecipeChoice
-          key={r.id}
-          line={r}
-          mode={modes[r.id] ?? defaultMode(r)}
-          onChange={(mode) => onChange(r.id, mode)}
-        />
+      <span className="label">Made from other recipes. Make any this week?</span>
+      {recipes.map((r) => (
+        <label key={r.id} className="check">
+          <input
+            type="checkbox"
+            checked={chosen.includes(r.id)}
+            onChange={(e) => onChange(toggled(chosen, r.id, e.target.checked))}
+          />
+          <span>{r.name}</span>
+        </label>
       ))}
+      <span className="small muted">A recipe you tick is added to this week's recipes.</span>
     </section>
   );
-}
-
-function SubRecipeChoice({
-  line,
-  mode,
-  onChange,
-}: {
-  line: IngredientLine;
-  mode: SubRecipeMode;
-  onChange: (mode: SubRecipeMode) => void;
-}) {
-  const { groceryById } = useData();
-  const name = line.subRecipe!.name;
-  return (
-    <div className="stack tight nested">
-      <div>
-        <strong>{name}</strong>
-        {line.cookingAmount && <span className="muted">, {line.cookingAmount}</span>}
-        {line.optional && <span className="badge">optional</span>}
-      </div>
-      <div className="segmented" role="group" aria-label={`${name}: make, buy or have`}>
-        {MODES.map((m) => (
-          <button
-            key={m.mode}
-            type="button"
-            aria-pressed={mode === m.mode}
-            onClick={() => onChange(m.mode)}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
-      <span className="small muted">
-        {modeEffect(line, mode, groceryById.get(line.groceryId)?.product ?? null)}
-      </span>
-    </div>
-  );
-}
-
-function modeEffect(line: IngredientLine, mode: SubRecipeMode, product: Product | null): string {
-  if (mode === "make") {
-    return `Adds the ${line.subRecipe!.name} ingredients to the stock check.`;
-  }
-  if (mode === "buy") {
-    return `Adds ${line.groceryName}${product ? ` (${productLabel(product)})` : ""} to the stock check.`;
-  }
-  return "Already made, so nothing is added.";
 }
 
 function OptionalChoices({
@@ -559,8 +503,6 @@ function OptionalChoices({
   if (lines.length === 0) {
     return null;
   }
-  const toggle = (id: number, on: boolean) =>
-    onChange(on ? [...chosen, id] : chosen.filter((x) => x !== id));
   return (
     <section className="stack tight">
       <span className="label">Optional. Try any this week?</span>
@@ -569,13 +511,17 @@ function OptionalChoices({
           <input
             type="checkbox"
             checked={chosen.includes(r.id)}
-            onChange={(e) => toggle(r.id, e.target.checked)}
+            onChange={(e) => onChange(toggled(chosen, r.id, e.target.checked))}
           />
           <span>{ingredientText(r)}</span>
         </label>
       ))}
     </section>
   );
+}
+
+function toggled(ids: number[], id: number, on: boolean): number[] {
+  return on ? [...ids, id] : ids.filter((x) => x !== id);
 }
 
 function StockCheck({ state, dispatch, plan }: StepProps & { plan: OrderPlan }) {
