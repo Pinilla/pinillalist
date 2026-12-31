@@ -167,6 +167,41 @@ test("ignoring Essentials takes them out of the stock check until they're includ
   await expect(itemName).toHaveText("Toilet paper");
 });
 
+test("shopping in the store ticks groceries off one list and remembers them", async ({ page }) => {
+  await login(page);
+  await page.getByRole("button", { name: "Cookies" }).click();
+  await next(page);
+  await page.getByLabel("Ignore Essentials").check();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await next(page);
+  await page.getByLabel("Search the catalog").fill("Toilet");
+  await page.getByRole("button", { name: /Toilet paper/ }).click();
+  await next(page);
+
+  await page.getByRole("button", { name: "Shop in store" }).click();
+  await expect(page.getByText("2 of 2 left.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Fill my Amazon cart" })).toHaveCount(0);
+  const other = page.getByRole("region", { name: "Other" });
+  await expect(other).toContainText("2 cups, for Cookies");
+  await other.getByRole("button", { name: /Flour/ }).click();
+
+  const inCart = page.getByRole("region", { name: "In the cart" });
+  await expect(inCart).toContainText("Flour");
+  await expect(page.getByText("1 of 2 left.")).toBeVisible();
+  await page.reload();
+  await expect(inCart).toContainText("Flour");
+  await page
+    .getByRole("region", { name: "Bathroom" })
+    .getByRole("button", { name: /Toilet paper/ })
+    .click();
+  await expect(page.getByText("You have everything.")).toBeVisible();
+
+  await inCart.getByRole("button", { name: /Flour/ }).click();
+  await expect(other).toContainText("Flour");
+  await page.getByRole("button", { name: "Fill carts" }).click();
+  await expect(page.getByRole("link", { name: "Fill my Amazon cart" })).toBeVisible();
+});
+
 test("picking a recipe asks about its optional ingredients and the recipes it's made from", async ({
   page,
 }) => {

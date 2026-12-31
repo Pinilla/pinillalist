@@ -1,6 +1,7 @@
 import { buildCartPlan, type CartPlan, type OrderLine } from "./carts.ts";
 import { mergeIngredients } from "./merge.ts";
 import type { HomeLocation } from "./locations.ts";
+import { planShoppingTrip, type ShoppingTrip } from "./shop.ts";
 import { buildStockCheck, type CheckItem } from "./stock.ts";
 import type { Grocery, ListItem, Recipe, Store } from "./types.ts";
 
@@ -30,6 +31,8 @@ export interface OrderState {
   extras: Record<string, number>;
   sent: string[];
   removed: number[];
+  shopsInStore: boolean;
+  inCart: number[];
 }
 
 export type OrderAction =
@@ -49,6 +52,10 @@ export type OrderAction =
   | { type: "removeLine"; groceryId: number }
   | { type: "putBack"; groceryId: number }
   | { type: "cartSent"; store: Store }
+  | { type: "fillCarts" }
+  | { type: "shopInStore" }
+  | { type: "putInCart"; groceryId: number }
+  | { type: "takeOutOfCart"; groceryId: number }
   | { type: "startOver" };
 
 export interface OrderInputs {
@@ -68,6 +75,7 @@ export interface OrderPlan {
   stockCheck: StockCheckView;
   lines: OrderLine[];
   carts: CartPlan;
+  trip: ShoppingTrip;
 }
 
 export function loadOrder(saved: string | null): OrderState {
@@ -118,9 +126,17 @@ export function updateOrder(
     case "removeLine":
       return { ...state, removed: withItem(state.removed, action.groceryId) };
     case "putBack":
-      return { ...state, removed: state.removed.filter((id) => id !== action.groceryId) };
+      return { ...state, removed: withoutItem(state.removed, action.groceryId) };
     case "cartSent":
       return { ...state, sent: withItem(state.sent, action.store) };
+    case "fillCarts":
+      return { ...state, shopsInStore: false };
+    case "shopInStore":
+      return { ...state, shopsInStore: true };
+    case "putInCart":
+      return { ...state, inCart: withItem(state.inCart, action.groceryId) };
+    case "takeOutOfCart":
+      return { ...state, inCart: withoutItem(state.inCart, action.groceryId) };
     case "startOver":
       return newOrder();
   }
@@ -131,7 +147,13 @@ export function planOrder(state: OrderState, inputs: OrderInputs): OrderPlan {
   const essentials = state.ignoresEssentials ? [] : inputs.essentials;
   const check = buildStockCheck(merged, essentials, inputs.groceries, inputs.locations);
   const lines = orderLines(state, check, inputs.groceries);
-  return { check, stockCheck: stockCheckView(state, check), lines, carts: buildCartPlan(lines) };
+  return {
+    check,
+    stockCheck: stockCheckView(state, check),
+    lines,
+    carts: buildCartPlan(lines),
+    trip: planShoppingTrip(lines, check, state.inCart, inputs.groceries, inputs.locations),
+  };
 }
 
 function newOrder(): OrderState {
@@ -148,6 +170,8 @@ function newOrder(): OrderState {
     extras: {},
     sent: [],
     removed: [],
+    shopsInStore: false,
+    inCart: [],
   };
 }
 
@@ -321,6 +345,10 @@ function setExtra(state: OrderState, groceryId: number, quantity: number): Order
 
 function withItem<T>(items: T[], item: T): T[] {
   return items.includes(item) ? items : [...items, item];
+}
+
+function withoutItem<T>(items: T[], item: T): T[] {
+  return items.filter((other) => other !== item);
 }
 
 function isAnswered(state: OrderState, item: CheckItem | undefined): boolean {

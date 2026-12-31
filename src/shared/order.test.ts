@@ -297,6 +297,80 @@ describe("ignoring the Essentials", () => {
   });
 });
 
+describe("shopping in the store", () => {
+  const from: OrderInputs = {
+    ...inputs(),
+    locations: [
+      { key: "fridge", label: "Fridge" },
+      { key: "pantry", label: "Pantry" },
+    ],
+  };
+  const buyingAll = () => apply(fresh(), [answer(0, 2), answer(1, 1), answer(2, 3)], from);
+  const toFind = (state: OrderState) =>
+    planOrder(state, from).trip.toFind.map((group) => [
+      group.label,
+      group.items.map((item) => item.groceryName),
+    ]);
+  const inCart = (state: OrderState) =>
+    planOrder(state, from).trip.inCart.map((item) => item.groceryName);
+
+  it("lists everything to buy by location, with or without a linked product", () => {
+    expect(toFind(buyingAll())).toEqual([
+      ["Fridge", ["Ground beef"]],
+      ["Pantry", ["Onion"]],
+      ["Other", ["Toilet paper"]],
+    ]);
+  });
+
+  it("shows how many to buy and which recipes need it", () => {
+    const [beefItem] = planOrder(buyingAll(), from).trip.toFind[0]!.items;
+    expect(beefItem).toMatchObject({
+      quantity: 2,
+      uses: [{ recipeName: "Recipe 7", cookingAmount: "1" }],
+    });
+  });
+
+  it("moves a ticked grocery into the cart and counts what's left", () => {
+    const state = apply(buyingAll(), [{ type: "putInCart", groceryId: beef.id }], from);
+    expect(toFind(state)).toEqual([
+      ["Pantry", ["Onion"]],
+      ["Other", ["Toilet paper"]],
+    ]);
+    expect(inCart(state)).toEqual(["Ground beef"]);
+    expect(planOrder(state, from).trip.left).toBe(2);
+  });
+
+  it("puts a grocery back on the list when it's taken out of the cart", () => {
+    const state = apply(
+      buyingAll(),
+      [
+        { type: "putInCart", groceryId: beef.id },
+        { type: "takeOutOfCart", groceryId: beef.id },
+      ],
+      from,
+    );
+    expect(toFind(state)).toEqual(toFind(buyingAll()));
+    expect(inCart(state)).toEqual([]);
+  });
+
+  it("keeps ticked groceries in the store cart links", () => {
+    const before = planOrder(buyingAll(), from).carts;
+    const state = apply(buyingAll(), [{ type: "putInCart", groceryId: onion.id }], from);
+    expect(planOrder(state, from).carts).toEqual(before);
+  });
+
+  it("switches between shopping in the store and filling carts", () => {
+    const shopping = apply(fresh(), [{ type: "shopInStore" }]);
+    expect(shopping.shopsInStore).toBe(true);
+    expect(apply(shopping, [{ type: "fillCarts" }]).shopsInStore).toBe(false);
+  });
+
+  it("starts with an empty cart in an order saved before store shopping", () => {
+    const { shopsInStore: _view, inCart: _cart, ...older } = fresh();
+    expect(loadOrder(JSON.stringify(older))).toMatchObject({ shopsInStore: false, inCart: [] });
+  });
+});
+
 describe("changing the order", () => {
   it("keeps the step between the first and the last", () => {
     expect(apply(fresh(), [{ type: "goToStep", step: 9 }]).step).toBe(3);

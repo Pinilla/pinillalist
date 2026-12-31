@@ -1,4 +1,4 @@
-import { locationRank, type HomeLocation } from "./locations.ts";
+import { inLocationOrder, type HomeLocation } from "./locations.ts";
 import type { IngredientUse, MergedItem } from "./merge.ts";
 import type { Grocery, ListItem } from "./types.ts";
 
@@ -44,11 +44,5 @@ export function buildStockCheck(
       start: 0,
     });
   }
-  const list = [...items.values()];
-  const order = new Map(list.map((item, i) => [item.groceryId, i]));
-  return list.sort(
-    (a, b) =>
-      locationRank(locations, a.location) - locationRank(locations, b.location) ||
-      order.get(a.groceryId)! - order.get(b.groceryId)!,
-  );
+  return inLocationOrder([...items.values()], locations);
 }
