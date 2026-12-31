@@ -78,7 +78,12 @@ export function OrderPage() {
           (picked.loading ? (
             <p className="empty">Loading the recipes…</p>
           ) : (
-            <StockCheck state={state} dispatch={dispatch} plan={plan} />
+            <>
+              {essentials.length > 0 && (
+                <IgnoreEssentials ignoring={state.ignoresEssentials} dispatch={dispatch} />
+              )}
+              <StockCheck state={state} dispatch={dispatch} plan={plan} />
+            </>
           ))}
         {state.step === 2 && <AnythingElse state={state} dispatch={dispatch} />}
         {state.step === 3 && <FillCarts state={state} dispatch={dispatch} plan={plan} />}
@@ -525,12 +530,25 @@ function toggled(ids: number[], id: number, on: boolean): number[] {
   return on ? [...ids, id] : ids.filter((x) => x !== id);
 }
 
+function IgnoreEssentials({ ignoring, dispatch }: { ignoring: boolean; dispatch: Dispatch }) {
+  return (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={ignoring}
+        onChange={() => dispatch({ type: ignoring ? "includeEssentials" : "ignoreEssentials" })}
+      />
+      <span>Ignore Essentials</span>
+    </label>
+  );
+}
+
 function StockCheck({ state, dispatch, plan }: StepProps & { plan: OrderPlan }) {
   const view = plan.stockCheck;
   if (view.kind === "empty") {
     return (
       <p className="empty">
-        No recipes picked and no Essentials, so there's nothing to check. Go on to anything else.
+        No groceries from recipes or Essentials to check. Go on to anything else.
       </p>
     );
   }

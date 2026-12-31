@@ -227,6 +227,76 @@ describe("the stock check step", () => {
   });
 });
 
+describe("ignoring the Essentials", () => {
+  const names = (state: OrderState, from = inputs()) =>
+    planOrder(state, from).check.map((c) => c.groceryName);
+
+  it("takes groceries that are only Essentials out of the stock check", () => {
+    expect(names(apply(fresh(), [{ type: "ignoreEssentials" }]))).toEqual(["Onion", "Ground beef"]);
+  });
+
+  it("keeps an Essential that a picked recipe needs", () => {
+    const from = inputs([chili], [essential(onion), essential(tp)]);
+    expect(names(apply(fresh(), [{ type: "ignoreEssentials" }], from), from)).toEqual([
+      "Onion",
+      "Ground beef",
+    ]);
+  });
+
+  it("leaves Essentials already marked to buy out of the order", () => {
+    const state = apply(fresh(), [
+      answer(0, 1),
+      answer(1, 0),
+      answer(2, 2),
+      { type: "ignoreEssentials" },
+    ]);
+    expect(planOrder(state, inputs()).lines.map((l) => l.groceryName)).toEqual(["Onion"]);
+  });
+
+  it("brings the Essentials and their answers back when they're included again", () => {
+    const state = apply(fresh(), [
+      answer(2, 2),
+      { type: "ignoreEssentials" },
+      { type: "includeEssentials" },
+    ]);
+    expect(names(state)).toEqual(["Onion", "Ground beef", "Toilet paper"]);
+    expect(planOrder(state, inputs()).lines.map((l) => [l.groceryName, l.quantity])).toEqual([
+      ["Toilet paper", 2],
+    ]);
+  });
+
+  it("moves to the first grocery not checked yet", () => {
+    const state = apply(fresh(), [
+      { type: "goToStep", step: 1 },
+      answer(0, 1),
+      { type: "ignoreEssentials" },
+      { type: "cardsChanged" },
+    ]);
+    expect(planOrder(state, inputs()).stockCheck).toMatchObject({ kind: "card", index: 1 });
+  });
+
+  it("shows the summary when every remaining grocery is answered", () => {
+    const state = apply(fresh(), [
+      { type: "goToStep", step: 1 },
+      answer(0, 1),
+      answer(1, 0),
+      { type: "ignoreEssentials" },
+      { type: "cardsChanged" },
+    ]);
+    expect(planOrder(state, inputs()).stockCheck).toEqual({ kind: "summary", buying: 1 });
+  });
+
+  it("includes the Essentials again in a new order", () => {
+    const state = apply(fresh(), [{ type: "ignoreEssentials" }, { type: "startOver" }]);
+    expect(names(state)).toContain("Toilet paper");
+  });
+
+  it("includes the Essentials in an order saved before they could be ignored", () => {
+    const { ignoresEssentials: _missing, ...older } = fresh();
+    expect(loadOrder(JSON.stringify(older)).ignoresEssentials).toBe(false);
+  });
+});
+
 describe("changing the order", () => {
   it("keeps the step between the first and the last", () => {
     expect(apply(fresh(), [{ type: "goToStep", step: 9 }]).step).toBe(3);
