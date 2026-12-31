@@ -143,6 +143,30 @@ test("closing the app resumes the order where it left off", async ({ page }) => 
   await expect(page.locator(".card .item-name")).toHaveText("Flour");
 });
 
+test("ignoring Essentials takes them out of the stock check until they're included again", async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole("button", { name: "Cookies" }).click();
+  await next(page);
+  const itemName = page.locator(".card .item-name");
+  const ignore = page.getByLabel("Ignore Essentials");
+  await expect(itemName).toHaveText("Toilet paper");
+  await expect(page.locator(".card")).toContainText("Item 1 of 3");
+
+  await ignore.check();
+  await expect(itemName).toHaveText("Flour");
+  await expect(page.locator(".card")).toContainText("Item 1 of 1");
+  await page.reload();
+  await expect(ignore).toBeChecked();
+  await expect(itemName).toHaveText("Flour");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByText("1 of 1 to buy.")).toBeVisible();
+
+  await ignore.uncheck();
+  await expect(itemName).toHaveText("Toilet paper");
+});
+
 test("picking a recipe asks about its optional ingredients and the recipes it's made from", async ({
   page,
 }) => {

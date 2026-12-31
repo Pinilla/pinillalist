@@ -13,7 +13,7 @@ A named list of items to buy, which members of the household tick off while shop
 _Avoid_: Shopping list, checklist, to-do
 
 **Essentials list**:
-A standing list of groceries the household always keeps on hand, such as toilet paper. Its items are never done. Each week the stock check asks about each one, starting at 0, and only the low ones go into the weekly order.
+A standing list of groceries the household always keeps on hand, such as toilet paper. Its items are never done. Each week the stock check asks about each one, starting at 0, and only the low ones go into the weekly order. An order can ignore the Essentials, which leaves only the picked recipes' groceries to check.
 _Avoid_: Staples, pantry list, inventory
 
 **Stock check**:

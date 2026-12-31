@@ -26,6 +26,7 @@ export interface OrderState {
   stock: Record<string, number>;
   stockIndex: number;
   stockReviewed: boolean;
+  ignoresEssentials: boolean;
   extras: Record<string, number>;
   sent: string[];
   removed: number[];
@@ -41,6 +42,8 @@ export type OrderAction =
   | { type: "showCard"; index: number }
   | { type: "showSummary" }
   | { type: "cardsChanged" }
+  | { type: "ignoreEssentials" }
+  | { type: "includeEssentials" }
   | { type: "addExtra"; groceryId: number }
   | { type: "setExtra"; groceryId: number; quantity: number }
   | { type: "removeLine"; groceryId: number }
@@ -104,6 +107,10 @@ export function updateOrder(
       return { ...state, stockReviewed: true };
     case "cardsChanged":
       return jumpToNewCard(state, check);
+    case "ignoreEssentials":
+      return { ...showSummaryOrFirstCard(state), ignoresEssentials: true };
+    case "includeEssentials":
+      return { ...showSummaryOrFirstCard(state), ignoresEssentials: false };
     case "addExtra":
       return setExtra(state, action.groceryId, (state.extras[action.groceryId] ?? 0) + 1);
     case "setExtra":
@@ -121,7 +128,8 @@ export function updateOrder(
 
 export function planOrder(state: OrderState, inputs: OrderInputs): OrderPlan {
   const merged = mergeIngredients(inputs.recipes, inputs.groceries, state.choices);
-  const check = buildStockCheck(merged, inputs.essentials, inputs.groceries, inputs.locations);
+  const essentials = state.ignoresEssentials ? [] : inputs.essentials;
+  const check = buildStockCheck(merged, essentials, inputs.groceries, inputs.locations);
   const lines = orderLines(state, check, inputs.groceries);
   return { check, stockCheck: stockCheckView(state, check), lines, carts: buildCartPlan(lines) };
 }
@@ -136,6 +144,7 @@ function newOrder(): OrderState {
     stock: {},
     stockIndex: 0,
     stockReviewed: false,
+    ignoresEssentials: false,
     extras: {},
     sent: [],
     removed: [],
@@ -294,6 +303,10 @@ function jumpToNewCard(state: OrderState, check: CheckItem[]): OrderState {
     return state;
   }
   return { ...state, stockIndex: unanswered, stockReviewed: false };
+}
+
+function showSummaryOrFirstCard(state: OrderState): OrderState {
+  return { ...state, stockIndex: 0, stockReviewed: true };
 }
 
 function setExtra(state: OrderState, groceryId: number, quantity: number): OrderState {
