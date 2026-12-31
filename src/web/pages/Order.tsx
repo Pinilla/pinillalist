@@ -3,7 +3,8 @@ import { Link } from "wouter";
 import { formatNumber } from "../../shared/amounts.ts";
 import type { OrderLine, StoreCart } from "../../shared/carts.ts";
 import { filterRecipes } from "../../shared/filters.ts";
-import { locationLabel, type HomeLocation } from "../../shared/locations.ts";
+import { groupByLocation, locationLabel } from "../../shared/locations.ts";
+import type { IngredientUse } from "../../shared/merge.ts";
 import {
   STEPS,
   loadOrder,
@@ -15,6 +16,7 @@ import {
   type OrderState,
   type RecipeChoice,
 } from "../../shared/order.ts";
+import type { ShoppingItem, ShoppingTrip } from "../../shared/shop.ts";
 import type { CheckItem } from "../../shared/stock.ts";
 import {
   STORE_NAMES,
@@ -86,7 +88,12 @@ export function OrderPage() {
             </>
           ))}
         {state.step === 2 && <AnythingElse state={state} dispatch={dispatch} />}
-        {state.step === 3 && <FillCarts state={state} dispatch={dispatch} plan={plan} />}
+        {state.step === 3 &&
+          (picked.loading ? (
+            <p className="empty">Loading the recipes…</p>
+          ) : (
+            <BuyStep state={state} dispatch={dispatch} plan={plan} />
+          ))}
       </div>
       <StepNav step={state.step} onStep={goToStep} />
     </main>
@@ -590,14 +597,14 @@ function StockSummary({
         <section key={group.label} className="stack tight" aria-label={group.label}>
           <h2>{group.label}</h2>
           <div className="list">
-            {group.items.map(({ item, index }) => {
+            {group.items.map((item) => {
               const answer = state.stock[item.groceryId];
               const grocery = groceryById.get(item.groceryId);
               return (
                 <button
                   key={item.groceryId}
                   className={`li${answer === 0 ? " have" : ""}`}
-                  onClick={() => dispatch({ type: "showCard", index })}
+                  onClick={() => dispatch({ type: "showCard", index: check.indexOf(item) })}
                 >
                   <span className="grow">
                     <span className="name">{item.groceryName}</span>
@@ -615,18 +622,6 @@ function StockSummary({
       ))}
     </>
   );
-}
-
-function groupByLocation(check: CheckItem[], locations: HomeLocation[]) {
-  const groups: { label: string; items: { item: CheckItem; index: number }[] }[] = [];
-  check.forEach((item, index) => {
-    const label = locationLabel(locations, item.location);
-    if (groups.at(-1)?.label !== label) {
-      groups.push({ label, items: [] });
-    }
-    groups.at(-1)!.items.push({ item, index });
-  });
-  return groups;
 }
 
 function StockCard({
@@ -711,11 +706,19 @@ function IngredientUses({ item }: { item: CheckItem }) {
     <ul className="uses">
       {item.uses.map((use) => (
         <li key={use.ingredientId}>
-          <strong>{use.cookingAmount || "Some"}</strong>
-          {use.preparation && ` ${use.preparation}`}, for {use.recipeName}
+          <IngredientUseText use={use} />
         </li>
       ))}
     </ul>
+  );
+}
+
+function IngredientUseText({ use }: { use: IngredientUse }) {
+  return (
+    <>
+      <strong>{use.cookingAmount || "Some"}</strong>
+      {use.preparation && ` ${use.preparation}`}, for {use.recipeName}
+    </>
   );
 }
 
@@ -898,13 +901,132 @@ function AddedExtras({
   );
 }
 
+function BuyStep({ state, dispatch, plan }: StepProps & { plan: OrderPlan }) {
+  return (
+    <>
+      <BuyChoice shopsInStore={state.shopsInStore} dispatch={dispatch} />
+      {plan.lines.length === 0 && (
+        <p className="empty">Nothing to buy yet. Go back and add some items.</p>
+      )}
+      {state.shopsInStore ? (
+        <ShopInStore trip={plan.trip} dispatch={dispatch} />
+      ) : (
+        <FillCarts state={state} dispatch={dispatch} plan={plan} />
+      )}
+      <StartOverButton
+        onStartOver={() => {
+          dispatch({ type: "startOver" });
+          window.scrollTo(0, 0);
+        }}
+      />
+    </>
+  );
+}
+
+function BuyChoice({ shopsInStore, dispatch }: { shopsInStore: boolean; dispatch: Dispatch }) {
+  return (
+    <div className="chips" role="group" aria-label="How to buy">
+      <button
+        className={`chip${shopsInStore ? "" : " on"}`}
+        aria-pressed={!shopsInStore}
+        onClick={() => dispatch({ type: "fillCarts" })}
+      >
+        Fill carts
+      </button>
+      <button
+        className={`chip${shopsInStore ? " on" : ""}`}
+        aria-pressed={shopsInStore}
+        onClick={() => dispatch({ type: "shopInStore" })}
+      >
+        Shop in store
+      </button>
+    </div>
+  );
+}
+
+function ShopInStore({ trip, dispatch }: { trip: ShoppingTrip; dispatch: Dispatch }) {
+  const found = trip.inCart.length;
+  return (
+    <div className="stack shop">
+      {trip.left + found > 0 && (
+        <p className="muted" role="status">
+          {trip.left === 0 ? "You have everything." : `${trip.left} of ${trip.left + found} left.`}
+        </p>
+      )}
+      {trip.toFind.map((group) => (
+        <ShoppingSection
+          key={group.label}
+          title={group.label}
+          items={group.items}
+          ticked={false}
+          onTap={(groceryId) => dispatch({ type: "putInCart", groceryId })}
+        />
+      ))}
+      {found > 0 && (
+        <ShoppingSection
+          title="In the cart"
+          items={trip.inCart}
+          ticked
+          onTap={(groceryId) => dispatch({ type: "takeOutOfCart", groceryId })}
+        />
+      )}
+    </div>
+  );
+}
+
+function ShoppingSection({
+  title,
+  items,
+  ticked,
+  onTap,
+}: {
+  title: string;
+  items: ShoppingItem[];
+  ticked: boolean;
+  onTap: (groceryId: number) => void;
+}) {
+  return (
+    <section className="stack tight" aria-label={title}>
+      <h2>{title}</h2>
+      <div className="list">
+        {items.map((item) => (
+          <button
+            key={item.groceryId}
+            className={`li${ticked ? " have" : ""}`}
+            aria-pressed={ticked}
+            onClick={() => onTap(item.groceryId)}
+          >
+            <span className={`tick${ticked ? " on" : ""}`} aria-hidden="true">
+              {ticked ? "✓" : ""}
+            </span>
+            <ShoppingItemText item={item} />
+            <strong>{formatQuantity(item.quantity, item.product)}</strong>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ShoppingItemText({ item }: { item: ShoppingItem }) {
+  return (
+    <span className="grow shop-text">
+      <span className="name">{item.groceryName}</span>
+      {item.product && <span className="small muted">{productLabel(item.product)}</span>}
+      {item.uses.map((use) => (
+        <span key={use.ingredientId} className="small">
+          <IngredientUseText use={use} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function FillCarts({ state, dispatch, plan }: StepProps & { plan: OrderPlan }) {
   const { carts, unlinked, invalid } = plan.carts;
   const remove = (groceryId: number) => dispatch({ type: "removeLine", groceryId });
-  const nothing = carts.length === 0 && unlinked.length === 0 && invalid.length === 0;
   return (
     <>
-      {nothing && <p className="empty">Nothing to buy yet. Go back and add some items.</p>}
       <div className="stack cart-grid">
         {carts.map((cart) => (
           <StoreCartBox
@@ -926,12 +1048,6 @@ function FillCarts({ state, dispatch, plan }: StepProps & { plan: OrderPlan }) {
         If a store shows an error instead of the cart, one product is probably unavailable. Remove
         it here and tap the button again.
       </p>
-      <StartOverButton
-        onStartOver={() => {
-          dispatch({ type: "startOver" });
-          window.scrollTo(0, 0);
-        }}
-      />
     </>
   );
 }

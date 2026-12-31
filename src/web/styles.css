@@ -343,6 +343,13 @@ p {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+.shop .li {
+  min-height: 56px;
+}
+.shop-text {
+  display: flex;
+  flex-direction: column;
+}
 
 input[type="search"],
 input[type="text"],
@@ -1019,7 +1026,8 @@ code,
     gap: 16px;
     align-items: start;
   }
-  .cart-grid > :only-child {
+  .cart-grid > :only-child,
+  .shop {
     max-width: 560px;
   }
   .step-body > .btn.danger {

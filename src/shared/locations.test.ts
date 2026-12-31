@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { locationLabel, locationRank, movedBy } from "./locations.ts";
+import {
+  groupByLocation,
+  inLocationOrder,
+  locationLabel,
+  locationRank,
+  movedBy,
+} from "./locations.ts";
 
 const locations = [
   { key: "pantry", label: "Pantry" },
@@ -18,6 +24,35 @@ describe("locationRank", () => {
   it("ranks a missing location last", () => {
     expect(locationRank(locations, "fridge")).toBe(1);
     expect(locationRank(locations, null)).toBe(2);
+  });
+});
+
+describe("inLocationOrder", () => {
+  it("sorts by location and keeps the given order inside one", () => {
+    const items = [
+      { name: "Milk", location: "fridge" },
+      { name: "Bananas", location: null },
+      { name: "Rice", location: "pantry" },
+      { name: "Eggs", location: "fridge" },
+    ];
+    expect(inLocationOrder(items, locations).map((i) => i.name)).toEqual([
+      "Rice",
+      "Milk",
+      "Eggs",
+      "Bananas",
+    ]);
+  });
+});
+
+describe("groupByLocation", () => {
+  it("puts neighbours in the same location under one label", () => {
+    const rice = { location: "pantry" };
+    const milk = { location: "fridge" };
+    const eggs = { location: "fridge" };
+    expect(groupByLocation([rice, milk, eggs], locations)).toEqual([
+      { label: "Pantry", items: [rice] },
+      { label: "Fridge", items: [milk, eggs] },
+    ]);
   });
 });
 
